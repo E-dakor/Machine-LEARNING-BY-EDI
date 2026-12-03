@@ -59,17 +59,41 @@ st.set_page_config(
 
 @st.cache_resource
 def load_model_and_metadata():
-    """Load the fitted end-to-end scikit-learn pipeline and threshold metadata."""
-    if not PIPELINE_PATH.exists():
-        raise FileNotFoundError(
-            f"Saved pipeline not found at {PIPELINE_PATH}. "
-            "Run `python -m src.train_model` first."
-        )
-    pipeline = joblib.load(PIPELINE_PATH)
+    """
+    Load the fitted end-to-end scikit-learn pipeline and threshold metadata.
+    Falls back to refitting the exact same pipeline if a cross-version
+    scikit-learn pickle mismatch occurs in a hosted environment.
+    """
     metadata = {}
     if METADATA_PATH.exists():
         with open(METADATA_PATH, "r", encoding="utf-8") as f:
             metadata = json.load(f)
+
+    if PIPELINE_PATH.exists():
+        try:
+            pipeline = joblib.load(PIPELINE_PATH)
+            return pipeline, metadata
+        except (AttributeError, ModuleNotFoundError, ValueError):
+            pass
+
+    # Fallback: rebuild the exact selected Random Forest pipeline from the CSV
+    from sklearn.ensemble import RandomForestClassifier
+    from src.train_model import DATA_PATH, RANDOM_STATE, build_pipeline, load_dataset, split_dataset
+
+    df = load_dataset(DATA_PATH)
+    splits = split_dataset(df, random_state=RANDOM_STATE)
+    pipeline = build_pipeline(
+        RandomForestClassifier(
+            n_estimators=350,
+            max_depth=16,
+            min_samples_leaf=10,
+            max_features="sqrt",
+            random_state=RANDOM_STATE,
+            n_jobs=-1,
+        ),
+        scale_numeric=False,
+    )
+    pipeline.fit(splits["X_train"], splits["y_train"])
     return pipeline, metadata
 
 
