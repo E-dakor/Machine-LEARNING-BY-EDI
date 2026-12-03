@@ -73,27 +73,66 @@ def load_model_and_metadata():
         try:
             pipeline = joblib.load(PIPELINE_PATH)
             return pipeline, metadata
-        except (AttributeError, ModuleNotFoundError, ValueError):
+        except Exception:
             pass
 
-    # Fallback: rebuild the exact selected Random Forest pipeline from the CSV
+    # Self-contained fallback: rebuild the exact selected Random Forest pipeline from CSV
+    # (avoids importing plotting/fairlearn dependencies at web-app runtime)
+    from sklearn.compose import ColumnTransformer
     from sklearn.ensemble import RandomForestClassifier
-    from src.train_model import DATA_PATH, RANDOM_STATE, build_pipeline, load_dataset, split_dataset
-
-    df = load_dataset(DATA_PATH)
-    splits = split_dataset(df, random_state=RANDOM_STATE)
-    pipeline = build_pipeline(
-        RandomForestClassifier(
-            n_estimators=350,
-            max_depth=16,
-            min_samples_leaf=10,
-            max_features="sqrt",
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-        ),
-        scale_numeric=False,
+    from sklearn.impute import SimpleImputer
+    from sklearn.model_selection import train_test_split
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder
+    from src.preprocessing import (
+        CATEGORICAL_FEATURES,
+        NUMERICAL_FEATURES,
+        RANDOM_STATE,
+        TARGET_COL,
     )
-    pipeline.fit(splits["X_train"], splits["y_train"])
+
+    data_path = PROJECT_ROOT / "data" / "raw" / "credit_default.csv"
+    df = pd.read_csv(data_path)
+    X = df[FEATURE_COLUMNS].copy()
+    y = df[TARGET_COL].astype(int).copy()
+    X_train, _, y_train, _ = train_test_split(
+        X, y, test_size=0.30, stratify=y, random_state=RANDOM_STATE
+    )
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("num", Pipeline([("imputer", SimpleImputer(strategy="median"))]), NUMERICAL_FEATURES),
+            (
+                "cat",
+                Pipeline(
+                    [
+                        ("imputer", SimpleImputer(strategy="most_frequent")),
+                        ("encoder", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
+                    ]
+                ),
+                CATEGORICAL_FEATURES,
+            ),
+        ],
+        remainder="drop",
+    )
+    pipeline = Pipeline(
+        steps=[
+            ("cleaner", CreditDataCleaner()),
+            ("preprocessor", preprocessor),
+            (
+                "classifier",
+                RandomForestClassifier(
+                    n_estimators=350,
+                    max_depth=16,
+                    min_samples_leaf=10,
+                    max_features="sqrt",
+                    random_state=RANDOM_STATE,
+                    n_jobs=-1,
+                ),
+            ),
+        ]
+    )
+    pipeline.fit(X_train, y_train)
     return pipeline, metadata
 
 
