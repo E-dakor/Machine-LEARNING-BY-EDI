@@ -32,6 +32,9 @@ desktop.ini
 *.tmp
 *.log
 
+# Keep reports local only (not pushed to GitHub)
+reports/
+
 # Local exam paper and raw Excel source
 MachineLearning_CS4232_PeterYamak.pdf
 default of credit card clients.xls
