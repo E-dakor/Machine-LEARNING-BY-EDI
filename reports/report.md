@@ -45,7 +45,7 @@ This engagement is formulated as a **supervised binary classification** problem 
 - `0` = Borrower did **not** default on the next monthly payment (negative class; 23,364 clients, `77.88%`).
 - `1` = Borrower **defaulted** on the next monthly payment (positive class; 6,636 clients, `22.12%`).
 
-A supervised algorithm learns a mapping $f: \mathcal{X} \rightarrow [0, 1]$ from historical borrower attributes $\mathbf{x}_i \in \mathcal{X}$ to an estimated default probability $\hat{p}_i = P(Y_i = 1 \mid \mathbf{x}_i)$, which is then converted into a binary risk alert $\hat{y}_i = \mathbb{I}(\hat{p}_i \ge \tau)$ using an operating decision threshold $\tau$.
+A supervised algorithm learns a mapping **f(x) -> [0, 1]** from historical borrower attributes **x** to an estimated default probability **p_hat = P(Y = 1 | x)**, which is then converted into a binary risk alert **y_hat = 1 if p_hat >= t else 0** using an operating decision threshold **t**.
 
 ### 2.2 Dataset Schema Verification and Feature Meaning
 
@@ -73,9 +73,11 @@ The business objective is to rank active borrowers by their probability of next-
 
 **PR-AUC** (implemented via scikit-learn's `average_precision_score`) is selected as the primary evaluation metric across model comparison, cross-validation tuning, and fairness auditing:
 
-$$\text{PR-AUC} = \sum_{n} (R_n - R_{n-1}) P_n$$
+```text
+PR-AUC = Sum_n [ (Recall_n - Recall_{n-1}) * Precision_n ]
+```
 
-where $P_n$ and $R_n$ denote precision and recall at the $n$-th probability threshold.
+where **Precision_n** and **Recall_n** denote precision and recall at the *n*-th probability threshold.
 
 **Justification via Class Imbalance and Asymmetric Costs:**
 - **False Negative (FN — Missed Defaulter):** The model predicts `0` (No Default), but the borrower actually defaults (`1`). The microfinance institution loses principal and interest, incurs recovery/collection costs, and misses the window for low-cost early intervention. **Cost: High.**
@@ -113,7 +115,7 @@ All preprocessing steps are encapsulated inside a scikit-learn `Pipeline` (`src/
    - Undocumented `MARRIAGE` code `0` (54 rows) is recoded into category `3` (`Other / Unknown`).
 2. **Feature Scaling (`StandardScaler`):**
    - Numerical features (`LIMIT_BAL`, `AGE`, `PAY_0..PAY_6`, `BILL_AMT1..6`, `PAY_AMT1..6`) pass through `SimpleImputer(strategy="median")` and, **for Logistic Regression**, `StandardScaler()`.
-   - **Why scaling matters for Logistic Regression but not Decision Trees:** Logistic Regression optimizes a gradient-based log-loss objective with L2 regularization ($\lambda \|\mathbf{w}\|_2^2$). Without scaling, features with large magnitudes (e.g., `LIMIT_BAL` up to `1,000,000`) dominate gradient steps and receive disproportionate regularization penalties relative to small-scale features (`PAY_0` in `[-2, 8]`). Conversely, Decision Trees (and Random Forest / Gradient Boosting) split nodes using rank-order threshold inequalities ($x_j \le c$), which are strictly invariant to monotonic linear rescaling.
+   - **Why scaling matters for Logistic Regression and SVMs, but not for Decision Trees:** Logistic Regression optimizes a gradient-based log-loss objective with L2 regularization (`lambda * ||w||^2`). Without scaling, features with large magnitudes (e.g., `LIMIT_BAL` up to `1,000,000`) dominate gradient steps and receive disproportionate regularization penalties relative to small-scale features (`PAY_0` in `[-2, 8]`). Similarly, Support Vector Machines (SVMs) maximize the geometric Euclidean margin between classes and compute dot products or RBF kernel distances (`exp(-gamma * ||x - x'||^2)`), which become heavily distorted when features are on vastly different numerical scales. Conversely, Decision Trees (and Random Forest / Gradient Boosting) split nodes using rank-order threshold inequalities (`x_j <= c`), which are strictly invariant to monotonic linear rescaling.
 3. **Categorical Encoding (`OneHotEncoder`):**
    - Nominal categorical variables (`EDUCATION` after recoding `{0,5,6}->4`, and `MARRIAGE` after recoding `{0}->3`) pass through `SimpleImputer(strategy="most_frequent")` and `OneHotEncoder(handle_unknown="ignore", sparse_output=False)`. Setting `handle_unknown="ignore"` ensures that any unseen category encountered at deployment time is safely encoded as all zeros rather than crashing inference.
 
@@ -162,9 +164,9 @@ Although Logistic Regression achieves respectable precision (`69.45%`) among the
 
 Both ensemble models were tuned on the training set using **5-fold stratified `GridSearchCV`** optimizing `scoring="average_precision"` (PR-AUC):
 
-- **Random Forest Search Space:** `n_estimators` $\in \{200, 350\}$, `max_depth` $\in \{8, 12, 16\}$, `min_samples_leaf` $\in \{5, 10\}$, `max_features="sqrt"`.
+- **Random Forest Search Space:** `n_estimators` in `{200, 350}`, `max_depth` in `{8, 12, 16}`, `min_samples_leaf` in `{5, 10}`, `max_features="sqrt"`.
   - **Best Parameters:** `n_estimators=350`, `max_depth=16`, `min_samples_leaf=10`, `max_features="sqrt"`.
-- **Gradient Boosting Search Space:** `n_estimators` $\in \{100, 200\}$, `learning_rate` $\in \{0.05, 0.10\}$, `max_depth` $\in \{3, 4\}$, `subsample` $\in \{0.8, 1.0\}$.
+- **Gradient Boosting Search Space:** `n_estimators` in `{100, 200}`, `learning_rate` in `{0.05, 0.10}`, `max_depth` in `{3, 4}`, `subsample` in `{0.8, 1.0}`.
   - **Best Parameters:** `n_estimators=100`, `learning_rate=0.05`, `max_depth=4`, `subsample=1.0`.
 
 | Model | 5-Fold CV PR-AUC | Train PR-AUC | Val PR-AUC (Primary) | Val ROC-AUC | Val Precision @0.50 | Val Recall @0.50 | Val F1 @0.50 |
@@ -177,9 +179,9 @@ Both ensemble models were tuned on the training set using **5-fold stratified `G
 
 ### 5.3 Theoretical Analysis: Bagging vs. Boosting (Task 3C)
 
-- **Bootstrap Aggregating (Bagging) and Variance Reduction:** A single deep decision tree has low bias but very high variance—small perturbations in the training data yield dramatically different tree structures. Bagging draws $B$ bootstrap samples (sampling with replacement) from the training set, fits an independent tree $h_b(\mathbf{x})$ to each sample, and averages their probability predictions: $\hat{f}_{\text{bag}}(\mathbf{x}) = \frac{1}{B}\sum_{b=1}^{B} h_b(\mathbf{x})$. If individual trees have variance $\sigma^2$ and pairwise correlation $\rho$, the ensemble variance drops to $\rho\sigma^2 + \frac{1-\rho}{B}\sigma^2$.
-- **Random Forest and Random Feature Selection:** Standard bagged trees still correlate strongly because dominant predictors (like `PAY_0`) are chosen at the top of almost every tree. Random Forest decorrelates trees by restricting each split to a random subset of $m = \lfloor\sqrt{p}\rfloor$ features (`max_features="sqrt"`), lowering $\rho$ and reducing variance further without substantially increasing bias.
-- **Boosting, Sequential Error Correction, and Bias Reduction:** Boosting trains shallow, high-bias "weak learners" (here `max_depth=4`) **sequentially**. At iteration $m$, Gradient Boosting fits a new tree $h_m(\mathbf{x})$ to the negative gradient (pseudo-residuals) of the binary cross-entropy loss with respect to the current ensemble prediction $F_{m-1}(\mathbf{x})$, updating $F_m(\mathbf{x}) = F_{m-1}(\mathbf{x}) + \eta h_m(\mathbf{x})$, where $\eta$ is the learning rate (`0.05`). Because each tree directly targets the errors left behind by previous trees, boosting systematically reduces **bias**.
+- **Bootstrap Aggregating (Bagging) and Variance Reduction:** A single deep decision tree has low bias but very high variance—small perturbations in the training data yield dramatically different tree structures. Bagging draws *B* bootstrap samples (sampling with replacement) from the training set, fits an independent tree `h_b(x)` to each sample, and averages their probability predictions: `f_bag(x) = (1/B) * Sum_{b=1..B} h_b(x)`. If individual trees have variance `sigma^2` and pairwise correlation `rho`, the ensemble variance drops to `rho * sigma^2 + ((1 - rho) / B) * sigma^2`.
+- **Random Forest and Random Feature Selection:** Standard bagged trees still correlate strongly because dominant predictors (like `PAY_0`) are chosen at the top of almost every tree. Random Forest decorrelates trees by restricting each split to a random subset of `m = floor(sqrt(p))` features (`max_features="sqrt"`), lowering pairwise correlation `rho` and reducing variance further without substantially increasing bias.
+- **Boosting, Sequential Error Correction, and Bias Reduction:** Boosting trains shallow, high-bias "weak learners" (here `max_depth=4`) **sequentially**. At iteration *m*, Gradient Boosting fits a new tree `h_m(x)` to the negative gradient (pseudo-residuals) of the binary cross-entropy loss with respect to the current ensemble prediction `F_{m-1}(x)`, updating `F_m(x) = F_{m-1}(x) + eta * h_m(x)`, where `eta` is the learning rate (`0.05`). Because each tree directly targets the errors left behind by previous trees, boosting systematically reduces **bias**.
 
 **Empirical Verdict on This Dataset:**
 Both ensemble paradigms dramatically outperformed the linear Logistic Regression baseline (+0.0454 validation PR-AUC for Random Forest; +0.0427 for Gradient Boosting), demonstrating that nonlinear feature interactions are essential for credit default prediction. Comparing bagging vs. boosting directly:
@@ -188,7 +190,7 @@ Both ensemble paradigms dramatically outperformed the linear Logistic Regression
 
 ### 5.4 Class Imbalance Handling via Decision-Threshold Tuning (Task 3D)
 
-Because default prevalence is `22.12%`, the default `0.50` probability cutoff is overly conservative for early risk detection. Using **validation probabilities only** (strictly excluding the test set), we swept decision thresholds from `0.10` to `0.90` in `0.01` increments and selected the F1-maximizing threshold $\tau^* = \mathbf{0.27}$:
+Because default prevalence is `22.12%`, the default `0.50` probability cutoff is overly conservative for early risk detection. Using **validation probabilities only** (strictly excluding the test set), we swept decision thresholds from `0.10` to `0.90` in `0.01` increments and selected the F1-maximizing threshold **t* = 0.27**:
 
 | Evaluation Setting (Random Forest) | Threshold | Precision | Recall | F1-Score | False Negative Rate | True Positives | False Negatives |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -234,7 +236,7 @@ Unlocking the 4,500-row held-out test set **once** confirms that the selected Ra
 ### 7.1 Generalisation, Bias–Variance Trade-Off, and Learning Curve (Task 4A)
 
 **Interpreting the Hypothetical 99% Training vs. 78% Test Scenario:**
-A 21-percentage-point drop between `99%` training performance and `78%` test performance is a textbook signature of **overfitting (high variance)**. Under the bias–variance decomposition, expected prediction error equals $\text{Bias}^2 + \text{Variance} + \text{Irreducible Noise}$. A model scoring `99%` on training data has extremely low bias—it has memorized training noise and idiosyncratic borrower patterns—but high variance, causing its decision boundary to fail on unseen borrowers (`78%`).
+A 21-percentage-point drop between `99%` training performance and `78%` test performance is a textbook signature of **overfitting (high variance)**. Under the bias–variance decomposition, expected prediction error equals `Bias^2 + Variance + Irreducible Noise`. A model scoring `99%` on training data has extremely low bias—it has memorized training noise and idiosyncratic borrower patterns—but high variance, causing its decision boundary to fail on unseen borrowers (`78%`).
 
 **Actual Learning Curve of Our Selected Random Forest:**
 

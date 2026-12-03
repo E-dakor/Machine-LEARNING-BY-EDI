@@ -36,14 +36,23 @@ REPORT_PDF = PROJECT_ROOT / "reports" / "report.pdf"
 
 
 def escape_xml(text: str) -> str:
-    """Escape XML entities while converting basic Markdown inline formatting."""
+    """Escape XML entities while converting basic Markdown inline formatting safely."""
     text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    # Inline code `...`
-    text = re.sub(r"`([^`]+)`", r"<font name='Courier' size='9'>\1</font>", text)
+    # Protect inline code spans `...` before bold/italic parsing so `*` inside code is untouched
+    code_spans: List[str] = []
+
+    def _stash_code(match: re.Match) -> str:
+        code_spans.append(f"<font name='Courier' size='9'>{match.group(1)}</font>")
+        return f"@@CODE{len(code_spans) - 1}@@"
+
+    text = re.sub(r"`([^`]+)`", _stash_code, text)
     # Bold **...**
     text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
     # Italic *...*
     text = re.sub(r"\*([^*]+)\*", r"<i>\1</i>", text)
+    # Restore code spans
+    for idx, html in enumerate(code_spans):
+        text = text.replace(f"@@CODE{idx}@@", html)
     return text
 
 
