@@ -97,21 +97,9 @@ Open the displayed local URL (typically `http://localhost:8501`) in your browser
 
 ---
 
-## 4. Deploying to Streamlit Community Cloud (Via GitHub)
 
-1. **Initialize a Git repository and push to GitHub** (ensure `artifacts/credit_risk_pipeline.joblib`, `artifacts/model_metadata.json`, `app.py`, `src/train_model.py`, and `requirements.txt` are committed):
-   ```powershell
-   git init
-   git add .
-   git commit -m "Complete CS4232 Track A Credit Default Prediction project"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/<your-repo-name>.git
-   git push -u origin main
    ```
-2. Visit [https://share.streamlit.io](https://share.streamlit.io) and sign in with your GitHub account.
-3. Click **New app**, select your repository, branch (`main`), and main file path (`app.py`).
-4. Click **Deploy!** Streamlit Community Cloud will install `requirements.txt` and publish your live public URL.
-5. Copy the live URL into your final examination submission email to `peter.yamak@acity.edu.gh`.
+
 
 ---
 
